@@ -1,0 +1,514 @@
+-- // НАЗНАЧЕНИЕ: Jumpscare-эксплойт для Roblox с появлением призрака (изображение) и звуковым сопровождением
+-- // АВТОР: palofsc
+-- // ВЕРСИЯ: Ghost 1.0
+-- // ПРИМЕЧАНИЕ: Локальный скрипт (LocalScript). При запуске показывает изображение призрака с анимациями и криком.
+-- // ПРИМЕЧАНИЕ: Использует декали (Decal) на частях для отображения изображений призраков.
+
+-- // ОБЪЯВЛЕНИЕ СЕРВИСОВ
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local StarterGui = game:GetService("StarterGui")
+local LocalPlayer = Players.LocalPlayer
+
+-- // ======================== ID ИЗОБРАЖЕНИЙ ПРИЗРАКОВ (Decal) ========================
+-- Примечание: Это стандартные ID изображений в Roblox. Замените на свои при необходимости.
+local GHOST_IMAGE_IDS = {
+    "6974152157",  -- страшное лицо 1
+    "5213312166",  -- лицо с широкими глазами
+    "1234567890",  -- заглушка (замените на реальный ID изображения призрака)
+    "9876543210",  -- заглушка (замените на реальный ID изображения призрака)
+}
+
+-- ID звуков
+local GHOST_SOUND_IDS = {
+    Scream = "138070133",       -- крик
+    Whisper = "153536391",      -- шёпот
+    Laugh = "215182319",        -- смех
+    Jumpscare = "586391480",    -- скример
+    GhostMoan = "9117675619",   -- стон призрака (замените при необходимости)
+}
+
+-- // ======================== КОНТЕЙНЕР GUI ========================
+local GhostGUI = Instance.new("ScreenGui")
+GhostGUI.Name = "GhostJumpscare_GUI"
+GhostGUI.Parent = (CoreGui:FindFirstChild("RobloxGui") or CoreGui)
+GhostGUI.ResetOnSpawn = false
+
+-- // ======================== ФУНКЦИЯ: СОЗДАНИЕ ЗВУКА ========================
+local function playSound(id, volume, parent)
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxassetid://" .. id
+    sound.Volume = volume or 1
+    sound.Parent = parent or Workspace
+    pcall(function()
+        sound:Play()
+    end)
+    sound.Ended:Connect(function()
+        pcall(function() sound:Destroy() end)
+    end)
+    return sound
+end
+
+-- // ======================== ФУНКЦИЯ: СОЗДАНИЕ ИЗОБРАЖЕНИЯ ПРИЗРАКА НА ЭКРАНЕ ========================
+local function createGhostImage(imageId, size, position, transparency)
+    local ghostImage = Instance.new("ImageLabel")
+    ghostImage.Name = "GhostImage"
+    ghostImage.Size = size or UDim2.new(0, 350, 0, 350)
+    ghostImage.Position = position or UDim2.new(0.5, -175, 0.5, -175)
+    ghostImage.BackgroundTransparency = 1
+    ghostImage.Image = "rbxassetid://" .. imageId
+    ghostImage.ImageTransparency = transparency or 1
+    ghostImage.ScaleType = Enum.ScaleType.Stretch
+    ghostImage.ZIndex = 1000
+    ghostImage.Parent = GhostGUI
+
+    return ghostImage
+end
+
+-- // ======================== ФУНКЦИЯ: СОЗДАНИЕ ПРИЗРАКА В 3D МИРЕ ========================
+local function createWorldGhost(imageId)
+    -- Создаёт часть с декалью призрака прямо перед игроком
+    local character = LocalPlayer.Character
+    if not character or not character:FindFirstChild("HumanoidRootPart") then return nil end
+
+    local rootPos = character.HumanoidRootPart.Position
+    local camera = Workspace.CurrentCamera
+    local lookVector = camera and camera.CFrame.LookVector or Vector3.new(0, 0, -1)
+
+    -- Позиция перед игроком
+    local spawnPos = rootPos + (lookVector * 10) + Vector3.new(0, 3, 0)
+
+    local ghostPart = Instance.new("Part")
+    ghostPart.Name = "WorldGhost"
+    ghostPart.Size = Vector3.new(6, 8, 0.2)
+    ghostPart.Position = spawnPos
+    ghostPart.Anchored = true
+    ghostPart.CanCollide = false
+    ghostPart.Transparency = 0.9
+    ghostPart.Material = Enum.Material.Glass
+    ghostPart.BrickColor = BrickColor.new("White")
+    ghostPart.Parent = Workspace
+
+    -- Декаль на переднюю сторону
+    local decal = Instance.new("Decal")
+    decal.Name = "GhostDecal"
+    decal.Texture = "rbxassetid://" .. imageId
+    decal.Face = Enum.NormalId.Front
+    decal.Transparency = 0.7
+    decal.Parent = ghostPart
+
+    -- Дополнительная декаль на заднюю сторону (чтобы видно было с обеих сторон)
+    local decalBack = Instance.new("Decal")
+    decalBack.Name = "GhostDecalBack"
+    decalBack.Texture = "rbxassetid://" .. imageId
+    decalBack.Face = Enum.NormalId.Back
+    decalBack.Transparency = 0.7
+    decalBack.Parent = ghostPart
+
+    -- Свечение
+    local pointLight = Instance.new("PointLight")
+    pointLight.Brightness = 2
+    pointLight.Color = Color3.fromRGB(0, 255, 100)
+    pointLight.Range = 15
+    pointLight.Parent = ghostPart
+
+    -- Частицы вокруг призрака
+    local particleEmitter = Instance.new("ParticleEmitter")
+    particleEmitter.Texture = "rbxassetid://243093078"
+    particleEmitter.Rate = 20
+    particleEmitter.Lifetime = NumberRange.new(1, 2)
+    particleEmitter.Speed = NumberRange.new(1, 3)
+    particleEmitter.SpreadAngle = Vector2.new(180, 180)
+    particleEmitter.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 100)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 100, 0))
+    })
+    particleEmitter.Parent = ghostPart
+
+    return ghostPart
+end
+
+-- // ======================== ФУНКЦИЯ: ТРЯСКА КАМЕРЫ ========================
+local function shakeCamera(intensity, duration)
+    local camera = Workspace.CurrentCamera
+    if not camera then return end
+
+    local originalCFrame = camera.CFrame
+    local startTime = tick()
+
+    spawn(function()
+        while tick() - startTime < duration do
+            if not camera or not camera.Parent then break end
+            local shakeX = math.random(-intensity, intensity) / 10
+            local shakeY = math.random(-intensity, intensity) / 10
+            local shakeZ = math.random(-intensity, intensity) / 10
+            camera.CFrame = camera.CFrame * CFrame.new(shakeX, shakeY, shakeZ)
+            task.wait(0.01)
+        end
+        if camera and camera.Parent then
+            camera.CFrame = originalCFrame
+        end
+    end)
+end
+
+-- // ======================== ФУНКЦИЯ: ЭФФЕКТ СТАТИЧНЫХ ПОМЕХ ========================
+local function createStaticEffect(duration)
+    local static = Instance.new("ImageLabel")
+    static.Name = "StaticEffect"
+    static.Size = UDim2.new(1, 0, 1, 0)
+    static.BackgroundTransparency = 1
+    static.Image = "rbxassetid://582249263"
+    static.ImageTransparency = 0.85
+    static.ScaleType = Enum.ScaleType.Tile
+    static.TileSize = UDim2.new(0, 64, 0, 64)
+    static.ZIndex = 999
+    static.Parent = GhostGUI
+
+    local iterations = duration / 0.05
+    spawn(function()
+        for i = 1, iterations do
+            if not static.Parent then break end
+            static.ImageTransparency = 0.6 + math.random() * 0.4
+            task.wait(0.05)
+        end
+        pcall(function() static:Destroy() end)
+    end)
+
+    return static
+end
+
+-- // ======================== ФУНКЦИЯ: ЗАТЕМНЕНИЕ ========================
+local function darkenScreen()
+    local darkOverlay = Instance.new("Frame")
+    darkOverlay.Name = "DarkOverlay"
+    darkOverlay.Size = UDim2.new(1, 0, 1, 0)
+    darkOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    darkOverlay.BackgroundTransparency = 0.7
+    darkOverlay.ZIndex = 998
+    darkOverlay.Parent = GhostGUI
+
+    -- Мерцание темноты
+    spawn(function()
+        for i = 1, 40 do
+            if not darkOverlay.Parent then break end
+            darkOverlay.BackgroundTransparency = 0.5 + math.sin(i * 0.3) * 0.3
+            task.wait(0.08)
+        end
+        -- Плавное исчезновение
+        local tween = TweenService:Create(
+            darkOverlay,
+            TweenInfo.new(2, Enum.EasingStyle.Linear),
+            {BackgroundTransparency = 1}
+        )
+        tween:Play()
+        task.wait(2)
+        pcall(function() darkOverlay:Destroy() end)
+    end)
+
+    return darkOverlay
+end
+
+-- // ======================== ФУНКЦИЯ: АНИМАЦИЯ ПРИЗРАКА НА ЭКРАНЕ ========================
+local function animateGhostOnScreen(ghostImage)
+    -- Анимация появления и движения
+    local tweenAppear = TweenService:Create(
+        ghostImage,
+        TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {ImageTransparency = 0.2}
+    )
+    tweenAppear:Play()
+    task.wait(0.3)
+
+    -- Движение в сторону
+    for i = 1, 10 do
+        if not ghostImage.Parent then break end
+        ghostImage.Position = ghostImage.Position + UDim2.new(0, math.random(-10, 10), 0, math.random(-10, 10))
+        ghostImage.Rotation = math.random(-5, 5)
+        ghostImage.ImageTransparency = 0.2 + math.sin(i * 0.5) * 0.3
+        task.wait(0.1)
+    end
+
+    -- Исчезновение
+    local tweenDisappear = TweenService:Create(
+        ghostImage,
+        TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+        {
+            ImageTransparency = 1,
+            Position = UDim2.new(0.5, -175, -0.5, -175)
+        }
+    )
+    tweenDisappear:Play()
+    task.wait(1.5)
+    pcall(function() ghostImage:Destroy() end)
+end
+
+-- // ======================== ФУНКЦИЯ: АНИМАЦИЯ МИРОВОГО ПРИЗРАКА ========================
+local function animateWorldGhost(ghostPart)
+    -- Призрак движется к игроку
+    local character = LocalPlayer.Character
+    if not character or not character:FindFirstChild("HumanoidRootPart") then return end
+
+    local rootPart = character.HumanoidRootPart
+    local startPos = ghostPart.Position
+    local targetPos = rootPart.Position + Vector3.new(0, 2, 0)
+    local duration = 3
+
+    local startTime = tick()
+    spawn(function()
+        while tick() - startTime < duration do
+            if not ghostPart.Parent then break end
+            if not rootPart.Parent then break end
+
+            -- Обновление цели (игрок может двигаться)
+            targetPos = rootPart.Position + Vector3.new(0, 2, 0)
+            local alpha = math.clamp((tick() - startTime) / duration, 0, 1)
+            ghostPart.Position = startPos:Lerp(targetPos, alpha)
+
+            -- Прозрачность уменьшается (становится более видимым)
+            ghostPart.Transparency = 0.9 - (alpha * 0.7)
+
+            -- Поворот к игроку
+            ghostPart.CFrame = CFrame.new(ghostPart.Position, targetPos)
+
+            task.wait(0.05)
+        end
+
+        -- Резкое исчезновение
+        local tween = TweenService:Create(
+            ghostPart,
+            TweenInfo.new(0.5, Enum.EasingStyle.Quad),
+            {Transparency = 1}
+        )
+        tween:Play()
+        task.wait(0.5)
+        pcall(function() ghostPart:Destroy() end)
+    end)
+end
+
+-- // ======================== ФУНКЦИЯ: ПОКАЗ ТЕКСТА ПРИЗРАКА ========================
+local function showGhostText()
+    local messages = {
+        "Я ЗДЕСЬ...",
+        "СМОТРИ НА МЕНЯ...",
+        "НЕ УБЕГАЙ...",
+        "ТЫ ВИДИШЬ МЕНЯ?",
+        "ХА-ХА-ХА...",
+        "ТЫ СЛЕДУЮЩИЙ...",
+        "ОСТАНЬСЯ СО МНОЙ...",
+        "НЕ ОГЛЯДЫВАЙСЯ..."
+    }
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Name = "GhostText"
+    textLabel.Size = UDim2.new(0.7, 0, 0, 80)
+    textLabel.Position = UDim2.new(0.15, 0, 0.8, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = messages[math.random(#messages)]
+    textLabel.TextColor3 = Color3.fromRGB(0, 255, 100)
+    textLabel.Font = Enum.Font.Creepster
+    textLabel.TextSize = 35
+    textLabel.TextStrokeTransparency = 0
+    textLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    textLabel.ZIndex = 1001
+    textLabel.TextTransparency = 1
+    textLabel.Parent = GhostGUI
+
+    -- Мерцание текста
+    spawn(function()
+        for i = 1, 30 do
+            if not textLabel.Parent then break end
+            textLabel.TextTransparency = 0.3 + math.sin(i * 0.7) * 0.4
+            textLabel.TextColor3 = Color3.fromRGB(0, math.random(150, 255), math.random(50, 150))
+            textLabel.Position = textLabel.Position + UDim2.new(0, math.random(-2, 2), 0, math.random(-2, 2))
+            task.wait(0.1)
+        end
+        -- Исчезновение
+        local tween = TweenService:Create(
+            textLabel,
+            TweenInfo.new(2),
+            {TextTransparency = 1}
+        )
+        tween:Play()
+        task.wait(2)
+        pcall(function() textLabel:Destroy() end)
+    end)
+end
+
+-- // ======================== ФУНКЦИЯ: МНОЖЕСТВЕННЫЕ ПРИЗРАКИ В МИРЕ ========================
+local function spawnMultipleGhosts(count)
+    local ghosts = {}
+    local imageId = GHOST_IMAGE_IDS[math.random(#GHOST_IMAGE_IDS)]
+
+    for i = 1, count do
+        task.wait(0.3) -- Небольшая задержка между появлениями
+        local ghost = createWorldGhost(imageId)
+        if ghost then
+            table.insert(ghosts, ghost)
+            -- Каждый призрак появляется в случайном месте вокруг игрока
+            local character = LocalPlayer.Character
+            if character and character:FindFirstChild("HumanoidRootPart") then
+                local rootPos = character.HumanoidRootPart.Position
+                local randomOffset = Vector3.new(
+                    math.random(-20, 20),
+                    math.random(0, 10),
+                    math.random(-20, 20)
+                )
+                ghost.Position = rootPos + randomOffset
+                animateWorldGhost(ghost)
+            end
+        end
+    end
+
+    return ghosts
+end
+
+-- // ======================== ФУНКЦИЯ: МЕРЦАНИЕ ЭКРАНА ========================
+local function screenFlicker()
+    local flicker = Instance.new("Frame")
+    flicker.Name = "FlickerFrame"
+    flicker.Size = UDim2.new(1, 0, 1, 0)
+    flicker.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    flicker.BackgroundTransparency = 1
+    flicker.ZIndex = 1005
+    flicker.Parent = GhostGUI
+
+    spawn(function()
+        for i = 1, 20 do
+            if not flicker.Parent then break end
+            flicker.BackgroundTransparency = (i % 3 == 0) and 0.8 or 1
+            task.wait(0.04 + math.random() * 0.08)
+        end
+        pcall(function() flicker:Destroy() end)
+    end)
+end
+
+-- // ======================== ГЛАВНАЯ ФУНКЦИЯ: ЗАПУСК ПРИЗРАЧНОГО JUMPSCARE ========================
+local function triggerGhostJumpscare()
+    -- Блокировка интерфейса
+    StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
+
+    -- 1. Звук шёпота
+    playSound(GHOST_SOUND_IDS.Whisper, 0.7, GhostGUI)
+
+    -- 2. Затемнение экрана
+    darkenScreen()
+
+    -- 3. Статичные помехи
+    createStaticEffect(3)
+
+    -- 4. Мерцание
+    screenFlicker()
+
+    task.wait(0.5)
+
+    -- 5. Появление 3D призраков в мире
+    spawnMultipleGhosts(2)
+
+    task.wait(0.5)
+
+    -- 6. Главное изображение призрака на экране
+    local ghostId = GHOST_IMAGE_IDS[1] -- Первое изображение (основное)
+    local mainGhost = createGhostImage(ghostId, UDim2.new(0, 400, 0, 400), UDim2.new(0.5, -200, 0.5, -200), 1)
+
+    -- 7. Громкий крик при появлении
+    playSound(GHOST_SOUND_IDS.Scream, 1.5, GhostGUI)
+
+    -- 8. Анимация призрака на экране
+    animateGhostOnScreen(mainGhost)
+
+    -- 9. Тряска камеры
+    shakeCamera(15, 2)
+
+    -- 10. Текст призрака
+    showGhostText()
+
+    task.wait(1)
+
+    -- 11. Второй призрак (неожиданно)
+    local secondGhostId = GHOST_IMAGE_IDS[2]
+    local secondGhost = createGhostImage(secondGhostId, UDim2.new(0, 300, 0, 300), UDim2.new(0.2, -150, 0.3, -150), 1)
+    playSound(GHOST_SOUND_IDS.Laugh, 1, GhostGUI)
+    animateGhostOnScreen(secondGhost)
+
+    task.wait(1)
+
+    -- 12. Третий призрак (маленький, в углу)
+    local thirdGhostId = GHOST_IMAGE_IDS[1]
+    local thirdGhost = createGhostImage(thirdGhostId, UDim2.new(0, 150, 0, 150), UDim2.new(0.8, -75, 0.1, -75), 1)
+    animateGhostOnScreen(thirdGhost)
+
+    -- 13. Создание кнопки для закрытия (с сюрпризом)
+    local finalFrame = Instance.new("Frame")
+    finalFrame.Name = "GhostFinalFrame"
+    finalFrame.Size = UDim2.new(0, 250, 0, 120)
+    finalFrame.Position = UDim2.new(0.5, -125, 0.5, -60)
+    finalFrame.BackgroundColor3 = Color3.fromRGB(0, 20, 0)
+    finalFrame.BorderColor3 = Color3.fromRGB(0, 255, 100)
+    finalFrame.BorderSizePixel = 2
+    finalFrame.ZIndex = 1010
+    finalFrame.Parent = GhostGUI
+
+    local finalText = Instance.new("TextLabel")
+    finalText.Size = UDim2.new(1, -20, 0, 60)
+    finalText.Position = UDim2.new(0, 10, 0, 10)
+    finalText.BackgroundTransparency = 1
+    finalText.Text = "ПРИЗРАКИ РЯДОМ...\nХОЧЕШЬ ЗАКРЫТЬ?"
+    finalText.TextColor3 = Color3.fromRGB(0, 255, 100)
+    finalText.Font = Enum.Font.Creepster
+    finalText.TextSize = 18
+    finalText.TextWrapped = true
+    finalText.Parent = finalFrame
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0.5, 0, 0, 30)
+    closeBtn.Position = UDim2.new(0.25, 0, 0.7, 0)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(0, 80, 0)
+    closeBtn.Text = "ЗАКРЫТЬ"
+    closeBtn.TextColor3 = Color3.fromRGB(0, 255, 100)
+    closeBtn.Font = Enum.Font.SourceSansBold
+    closeBtn.TextSize = 14
+    closeBtn.Parent = finalFrame
+
+    closeBtn.MouseButton1Click:Connect(function()
+        -- Финальный jumpscare при попытке закрыть
+        local finalGhost = createGhostImage(GHOST_IMAGE_IDS[1], UDim2.new(0, 500, 0, 500), UDim2.new(0.5, -250, 0.5, -250), 0)
+        playSound(GHOST_SOUND_IDS.Jumpscare, 2, GhostGUI)
+        shakeCamera(25, 1.5)
+        screenFlicker()
+
+        task.wait(0.5)
+
+        -- Создание ещё нескольких 3D призраков
+        spawnMultipleGhosts(3)
+
+        task.wait(1)
+
+        -- Очистка
+        pcall(function()
+            GhostGUI:Destroy()
+            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
+            Lighting.Brightness = 2
+            Lighting.Ambient = Color3.fromRGB(128, 128, 128)
+            Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+            Lighting.FogEnd = 10000
+        end)
+
+        -- Удаление всех оставшихся призраков в мире
+        for _, obj in pairs(Workspace:GetChildren()) do
+            if obj.Name == "WorldGhost" then
+                pcall(function() obj:Destroy() end)
+            end
+        end
+    end)
+end
+
+-- // ======================== ЗАПУСК ========================
+task.wait(0.5)
+triggerGhostJumpscare()
+
+return GhostGUI
